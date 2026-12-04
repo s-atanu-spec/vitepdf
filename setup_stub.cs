@@ -13,6 +13,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("VitePDF Setup")]
@@ -20,11 +21,16 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("VitePDF")]
 [assembly: AssemblyCompany("Atanu Sarkar")]
 [assembly: AssemblyCopyright("Created by Atanu Sarkar. Made with Claude.")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 internal static class Program
 {
+    // Sharp text on large and scaled displays: without this Windows enlarges the small
+    // "Preparing" window as a picture, which looks soft.
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDPIAware();
+
     private static string Quote(string arg)
     {
         // The paths used here never contain a quote; a trailing backslash is doubled.
@@ -38,6 +44,13 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
+        try
+        {
+            SetProcessDPIAware();
+        }
+        catch (Exception)
+        {
+        }
         Application.EnableVisualStyles();
         string temp = Path.Combine(Path.GetTempPath(), "VitePDF-Setup-" + Guid.NewGuid().ToString("N"));
         int code = 1;
@@ -46,7 +59,19 @@ internal static class Program
         splash.Text = "VitePDF Setup";
         splash.FormBorderStyle = FormBorderStyle.FixedDialog;
         splash.StartPosition = FormStartPosition.CenterScreen;
-        splash.ClientSize = new Size(360, 90);
+        float scale = 1f;
+        using (Graphics g = splash.CreateGraphics())
+        {
+            scale = Math.Max(1f, g.DpiX / 96f);
+        }
+        splash.ClientSize = new Size((int)(380 * scale), (int)(96 * scale));
+        try
+        {
+            splash.Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+        }
+        catch (Exception)
+        {
+        }
         splash.ControlBox = false;
         splash.BackColor = Color.FromArgb(243, 243, 243);
         Label label = new Label();

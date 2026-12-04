@@ -486,22 +486,31 @@ def _run_job(work, status, heading):
 # Merge: page order
 # --------------------------------------------------------------------------
 
-def order_window(files, summary="", sizes=None, size=None, caution=False):
+def order_window(files, summary="", sizes=None, size=None, caution=False, heading="Merge into one PDF",
+                 sub="Drag to set the page order. The top file becomes page 1.", ok="Merge",
+                 sizes_label="Result size", more=None, more_label="", more_value=None, name="order"):
     """Returns the files in the order the user chose, or None.
     With sizes [(key, label)] the result size is chosen here too:
-    -> {"files": [...], "size": key}"""
+    -> {"files": [...], "size": key}
+    more [(key, label)] adds a second either-or line: -> {..., "more": key}"""
     c = ctk()
     order = [Path(f) for f in files]
     sel = [0]
-    win = Window(core.APP_NAME, 700, 600, "Merge into one PDF",
-                 "Drag to set the page order. The top file becomes page 1.", name="order")
+    win = Window(core.APP_NAME, 700, 640 if more else 600, heading, sub, name=name)
     listing = c.CTkScrollableFrame(win.body, fg_color=CARD, corner_radius=8, border_width=1,
                                    border_color=LINE)
-    pick = None
+    pick = pick2 = None
+    if more:
+        line2 = c.CTkFrame(win.body, fg_color="transparent")
+        line2.pack(side="bottom", fill="x", pady=(10, 0))
+        win.label(line2, more_label, bold=True, side="left")
+        pick2 = c.StringVar(value=dict(more).get(more_value) or more[0][1])
+        for _k, lab in more:
+            win.radio(line2, lab, pick2, lab).pack(side="left", padx=(16, 0))
     if sizes:
         line = c.CTkFrame(win.body, fg_color="transparent")
         line.pack(side="bottom", fill="x", pady=(12, 0))
-        win.label(line, "Result size", bold=True, side="left")
+        win.label(line, sizes_label, bold=True, side="left")
         labels = [lab for _k, lab in sizes]
         start = dict(sizes).get(size) or labels[0]
         pick = c.StringVar(value=start)
@@ -521,7 +530,10 @@ def order_window(files, summary="", sizes=None, size=None, caution=False):
     def result():
         if not sizes:
             return list(order)
-        return {"files": list(order), "size": [k for k, lab in sizes if lab == pick.get()][0]}
+        got = {"files": list(order), "size": [k for k, lab in sizes if lab == pick.get()][0]}
+        if more:
+            got["more"] = [k for k, lab in more if lab == pick2.get()][0]
+        return got
 
     def size_text(f):
         try:
@@ -615,7 +627,7 @@ def order_window(files, summary="", sizes=None, size=None, caution=False):
                 render()
         win.root.after(10, lambda: load_thumbs(todo))
 
-    win.button("Merge", lambda: win.close(result()), primary=True)
+    win.button(ok, lambda: win.close(result()), primary=True)
     win.button("Cancel", win.cancel)
     win.button("Sort by name", by_name, width=110)
     win.root.bind("<Return>", lambda e: win.close(result()))
@@ -688,6 +700,99 @@ class Tip:
             except Exception:
                 pass
             self.top = None
+
+
+QUICK = {
+    "image": [("img-each:optimized", "To PDF", "One PDF per picture, optimized"),
+              ("img-each:under1mb", "To PDF, under 1 MB", "One PDF per picture"),
+              ("img-compress:optimized", "Compress image", "A smaller copy that looks the same"),
+              ("merge:ask", "Merge into one PDF", "Choose the order first"),
+              ("img-convert:jpg", "Convert to JPG", "A JPG copy of each picture"),
+              ("img-stitch:ask", "Stitch pictures", "Side by side, or top to bottom"),
+              ("tools:x", "More tools", "Resize, grey copy, remove hidden data, repair")],
+    "pdf": [("pdf-compress:optimized", "Compress", "A smaller copy that looks the same"),
+            ("pdf-compress:under1mb", "Compress, under 1 MB", "For uploads with a 1 MB limit"),
+            ("merge:ask", "Merge", "Choose the order first"),
+            ("pdf-tojpg:ask", "To JPG", "One JPG per page"),
+            ("pdf-organize:x", "Organize pages", "Reorder, rotate, crop, add pages, fit to paper"),
+            ("pdf-password:x", "Password", "Add or remove a password"),
+            ("tools:x", "More tools", "Split, rotate, grey copy, clean, repair")],
+    "both": [("merge:ask", "Merge into one PDF", "Pictures and PDFs together")],
+    "eml": [("eml-topdf:a4", "Email to PDF", "A4 pages"),
+            ("eml-topdf:long", "Email to PDF, one long page", "No cuts at page edges"),
+            ("eml-options:x", "Email options", "Show or hide the From, To, Date block")],
+    "md": [("md-topdf:x", "Markdown to PDF", "A formatted PDF of the .md file")],
+}
+
+
+def quick_window(kind, count, name=""):
+    """The VitePDF menu as a small window, opened with the keyboard shortcut on the files
+    selected in File Explorer. -> "action:option" or None."""
+    c = ctk()
+    items = QUICK[kind]
+    what = name if count == 1 else "%d files selected" % count
+    if len(what) > 46:
+        what = what[:21] + " ... " + what[-20:]
+    win = Window(core.APP_NAME, 430, 150 + 58 * len(items), name="quick")
+    head = c.CTkFrame(win.body, fg_color="transparent")
+    head.pack(fill="x")
+    logo = _logo()
+    if logo is not None:
+        c.CTkLabel(head, text="", image=c.CTkImage(light_image=logo, size=(34, 34))).pack(side="left", padx=(0, 12))
+    col = c.CTkFrame(head, fg_color="transparent")
+    col.pack(side="left", fill="x", expand=True)
+    c.CTkLabel(col, text=core.APP_NAME, font=font(18, True), text_color=TEXT, anchor="w", height=22).pack(fill="x")
+    c.CTkLabel(col, text=what, font=font(12), text_color=MUTED, anchor="w", height=18).pack(fill="x")
+    lst = c.CTkFrame(win.body, fg_color=CARD, corner_radius=10, border_width=1, border_color=LINE)
+    lst.pack(fill="x", pady=(14, 0))
+    first = None
+    for n, (key, title, hint) in enumerate(items, 1):
+        row = c.CTkFrame(lst, fg_color="transparent", corner_radius=8, height=52, cursor="hand2")
+        row.pack(fill="x", padx=5, pady=(5 if n == 1 else 1, 5 if n == len(items) else 1))
+        row.pack_propagate(False)
+        chip = c.CTkLabel(row, text=str(n), width=26, height=26, corner_radius=6, fg_color="#F1F1F1",
+                          text_color=MUTED, font=font(12, True))
+        chip.pack(side="left", padx=(10, 12))
+        txt = c.CTkFrame(row, fg_color="transparent")
+        txt.pack(side="left", fill="both", expand=True, pady=6)
+        a = c.CTkLabel(txt, text=title, font=font(13, True), text_color=TEXT, anchor="w", height=19)
+        a.pack(fill="x")
+        b = c.CTkLabel(txt, text=hint or " ", font=font(11), text_color=MUTED, anchor="w", height=16)
+        b.pack(fill="x")
+        go = c.CTkLabel(row, text="\u203a", font=font(18), text_color="#B5B5B5", width=18)
+        go.pack(side="right", padx=(0, 12))
+        parts = (row, chip, txt, a, b, go)
+
+        def enter(_e, r=row, ch=chip):
+            r.configure(fg_color=TINT)
+            ch.configure(fg_color=ACCENT, text_color="#FFFFFF")
+
+        def leave(_e, r=row, ch=chip):
+            r.configure(fg_color="transparent")
+            ch.configure(fg_color="#F1F1F1", text_color=MUTED)
+
+        for p in parts:
+            p.bind("<Enter>", enter)
+            p.bind("<Leave>", leave)
+            p.bind("<ButtonRelease-1>", lambda e, k=key: win.close(k))
+        if n <= 9:
+            win.root.bind(str(n), lambda e, k=key: win.close(k))
+            win.root.bind("<KP_%d>" % n, lambda e, k=key: win.close(k))
+        first = first or key
+    win.button("Close", win.cancel)
+    win.foot_text("Press a number, or click.")
+    return win.run(auto=lambda: win.close(first))
+
+
+def eml_options_window(header=True):
+    """-> {"header": bool} or None."""
+    win = Window(core.APP_NAME, 470, 232, "Email options",
+                 "These stay as you set them, for every email you convert.", name="emlopt")
+    box, var = win.check(win.body, "Show the From, To, Date and Attached block at the top", header)
+    box.pack(anchor="w", pady=(20, 0))
+    win.button("Save", lambda: win.close({"header": bool(var.get())}), primary=True)
+    win.button("Cancel", win.cancel)
+    return win.run(auto=lambda: win.close({"header": bool(var.get())}))
 
 
 def tools_window(kind, count, name=""):
@@ -1147,8 +1252,66 @@ def crop_window(parent_win, image, current=None):
     return box["out"]
 
 
+def paper_window(parent_win, current=None, count=1):
+    """Paper and margin for the chosen pages.
+    -> {"size": "keep" | "A4" | "Letter" | "Legal", "margin": mm, "split": bool}, "clear" or None."""
+    c = ctk()
+    cur = dict({"size": "A4", "margin": 10, "split": True}, **(current or {}))
+    top = c.CTkToplevel(parent_win.root, fg_color=BG)
+    top.title("Paper and margin")
+    top.geometry("540x372")
+    top.resizable(False, False)
+    c.CTkLabel(top, text="Paper and margin", font=font(18, True), text_color=TEXT, anchor="w").pack(
+        fill="x", padx=24, pady=(18, 0))
+    c.CTkLabel(top, text="For %s. The page is made smaller to fit inside the margin, never larger."
+               % ("the selected page" if count == 1 else "%d pages" % count), font=font(12),
+               text_color=MUTED, anchor="w", justify="left", wraplength=490).pack(fill="x", padx=24, pady=(2, 0))
+    body = c.CTkFrame(top, fg_color="transparent")
+    body.pack(fill="x", padx=24, pady=(14, 0))
+    parent_win.label(body, "Paper", bold=True)
+    names = [("keep", "Same size"), ("A4", "A4"), ("Letter", "Letter"), ("Legal", "Legal")]
+    size = c.StringVar(value=cur["size"] if cur["size"] in dict(names) else "A4")
+    row = c.CTkFrame(body, fg_color="transparent")
+    row.pack(fill="x", pady=(6, 12))
+    for key, lab in names:
+        parent_win.radio(row, lab, size, key).pack(side="left", padx=(0, 18))
+    parent_win.label(body, "Margin on every side, in millimetres", bold=True)
+    margin = parent_win.entry(body, cur["margin"], width=90)
+    margin.pack(anchor="w", pady=(6, 12))
+    box, split = parent_win.check(body, "Continue a long page on further pages, cut between lines",
+                                  bool(cur["split"]))
+    box.pack(anchor="w")
+    err = c.CTkLabel(top, text="", font=font(12), text_color=ACCENT, anchor="w")
+    err.pack(fill="x", padx=24, pady=(8, 0))
+    foot = c.CTkFrame(top, fg_color="transparent")
+    foot.pack(side="bottom", fill="x", padx=24, pady=14)
+    out = {"v": None}
+
+    def done(value):
+        out["v"] = value
+        top.destroy()
+
+    def apply():
+        mm = _number(margin.get(), 0, 50)
+        if mm is None:
+            err.configure(text="Margin: a number from 0 to 50")
+            return
+        done({"size": size.get(), "margin": mm, "split": bool(split.get())})
+
+    parent_win.button("Apply", apply, primary=True, parent=foot).pack(side="right")
+    parent_win.button("Cancel", lambda: done(None), parent=foot).pack(side="right", padx=10)
+    parent_win.button("As it is", lambda: done("clear"), parent=foot, width=90).pack(side="left")
+    top.transient(parent_win.root)
+    top.grab_set()
+    _hook("paper", top=top, apply=apply, size=size, margin=margin, split=split)
+    parent_win.root.wait_window(top)
+    return out["v"]
+
+
 def organize_window(path, password=None):
-    """-> {"pages": [...], "mode": "one" | "selected" | "each"} or None."""
+    """-> {"pages": [...], "mode": "one" | "selected" | "each"} or None.
+    A page entry is a page of the PDF ("index"), a new blank page ("blank": (w, h)) or a
+    picture added as a page ("image": path); "paper" holds the choice of paper_window."""
     import vp_ops as ops
     from PIL import ImageDraw
     c = ctk()
@@ -1182,7 +1345,7 @@ def organize_window(path, password=None):
         del undo[:-30]
 
     def picture(p):
-        im = base.get(p["index"])
+        im = base.get(p["index"]) if "index" in p else p.get("thumb")
         if im is None:
             return None
         if p["rotate"] % 360:
@@ -1211,11 +1374,26 @@ def organize_window(path, password=None):
             pic = picture(p)
             a = c.CTkLabel(tile, text="" if pic else "...", image=pic, width=110, height=134)
             a.pack(pady=(8, 0))
-            tag = "%d" % (n + 1) + ("   removed" if p["removed"] else "")
-            b = c.CTkLabel(tile, text=tag, font=font(12, p["selected"]),
+            foot = c.CTkFrame(tile, fg_color="transparent", height=22)
+            foot.pack()
+            b = c.CTkLabel(foot, text="%d" % (n + 1), font=font(12, p["selected"]),
                            text_color=MUTED if p["removed"] else TEXT, height=20)
-            b.pack()
-            for wdg in (tile, a, b):
+            b.pack(side="left")
+            marks = []
+            if p["removed"]:
+                marks.append(("removed", "#EDEDED", MUTED))
+            else:
+                if "index" not in p:
+                    marks.append(("new", "#E7F3EA", "#1E6B36"))
+                if p.get("paper"):
+                    marks.append(("margin" if p["paper"]["size"] == "keep" else p["paper"]["size"], TINT, ACCENT_DARK))
+            extra = []
+            for word, back, ink in marks:
+                m = c.CTkLabel(foot, text=word, font=font(10, True), fg_color=back, text_color=ink,
+                               corner_radius=5, height=18, width=10)
+                m.pack(side="left", padx=(6, 0))
+                extra.append(m)
+            for wdg in [tile, a, b, foot] + extra:
                 wdg.bind("<ButtonPress-1>", lambda e, k=n: press(e, k))
                 wdg.bind("<ButtonRelease-1>", lambda e, k=n: release(e, k))
             tiles.append(tile)
@@ -1267,6 +1445,10 @@ def organize_window(path, password=None):
         if not sel:
             return
         p = sel[0]
+        if "index" not in p:
+            win.error("Crop works on pages of the PDF, not on added pages")
+            return
+        sel = [q for q in sel if "index" in q]
         big = ops.render_page(doc, p["index"], dpi=90, max_side=1400)
         if p["rotate"] % 360:
             big = big.rotate(-p["rotate"], expand=True)
@@ -1276,6 +1458,64 @@ def organize_window(path, password=None):
         snapshot()
         for q in sel:
             q["crop"] = None if got == "clear" else got
+        render()
+
+    def insert(new):
+        """Put new pages after the last selected page, or at the end, and select them."""
+        snapshot()
+        at = max([n for n, p in enumerate(pages) if p["selected"]] or [len(pages) - 1]) + 1
+        for p in pages:
+            p["selected"] = False
+        pages[at:at] = new
+        render()
+
+    def page_size_of(p):
+        try:
+            if "index" in p:
+                w, h = doc[p["index"]].get_size()
+                return (h, w) if p["rotate"] % 180 else (w, h)
+        except Exception:
+            pass
+        return p.get("blank") or ops.PAPER["A4"]
+
+    def add_blank():
+        near = (chosen() or pages[-1:])[-1]
+        w, h = page_size_of(near)
+        if not (72 <= w <= 2000 and 72 <= h <= 2000):
+            w, h = ops.PAPER["A4"]
+        from PIL import Image
+        sheet = Image.new("RGB", (max(8, int(w / 3)), max(8, int(h / 3))), "white")
+        ImageDraw.Draw(sheet).rectangle([0, 0, sheet.width - 1, sheet.height - 1], outline="#B8B8B8", width=3)
+        insert([{"blank": (float(w), float(h)), "rotate": 0, "crop": None, "removed": False,
+                 "selected": True, "thumb": sheet}])
+
+    def add_pictures():
+        from tkinter import filedialog
+        got = filedialog.askopenfilenames(
+            parent=win.root, title="Pictures to add as pages",
+            filetypes=[("Pictures", " ".join("*" + e for e in core.IMAGE_EXTS)), ("All files", "*.*")])
+        new = []
+        for f in list(got)[:100]:
+            if Path(f).suffix.lower() not in core.IMAGE_EXTS:
+                continue
+            core.private(str(f), str(Path(f).parent), Path(f).name)
+            new.append({"image": str(f), "rotate": 0, "crop": None, "removed": False, "selected": True,
+                        "thumb": _thumb(f, box=(108, 132))})
+        if new:
+            insert(new)
+        elif got:
+            win.error("Choose pictures (JPG, PNG, HEIC and the like)")
+
+    def paper():
+        sel = chosen() or [p for p in pages if not p["removed"]]
+        if not sel:
+            return
+        got = paper_window(win, sel[0].get("paper"), len(sel))
+        if got is None:
+            return
+        snapshot()
+        for p in sel:
+            p["paper"] = None if got == "clear" else dict(got)
         render()
 
     def select_all():
@@ -1289,11 +1529,16 @@ def organize_window(path, password=None):
             pages[:] = undo.pop()
             render()
 
-    for text, cmd in (("Rotate left", lambda: rotate(-90)), ("Rotate right", lambda: rotate(90)),
-                      ("Remove", remove), ("Crop", crop)):
-        win.button(text, cmd, parent=bar, width=100).pack(side="left", padx=(0, 8))
-    win.button("Undo", undo_last, parent=bar, width=80).pack(side="right")
-    win.button("Select all", select_all, parent=bar, width=90).pack(side="right", padx=8)
+    for item in (("Rotate left", lambda: rotate(-90), 92), ("Rotate right", lambda: rotate(90), 96),
+                 ("Crop", crop, 64), ("Remove", remove, 78), None, ("Blank page", add_blank, 92),
+                 ("Add picture", add_pictures, 96), ("Paper and margin", paper, 128)):
+        if item is None:                         # a thin divider between "change" and "add"
+            c.CTkFrame(bar, fg_color="#D6D6D6", width=1, height=26, corner_radius=0).pack(side="left", padx=(4, 10))
+            continue
+        text, cmd, wide = item
+        win.button(text, cmd, parent=bar, width=wide).pack(side="left", padx=(0, 6))
+    win.button("Undo", undo_last, parent=bar, width=64).pack(side="right")
+    win.button("Select all", select_all, parent=bar, width=84).pack(side="right", padx=6)
 
     def load(i):
         if i >= count:
@@ -1314,8 +1559,8 @@ def organize_window(path, password=None):
         if not kept:
             win.error("Every page is removed")
             return
-        win.close({"pages": [{"index": p["index"], "rotate": p["rotate"], "crop": p["crop"],
-                              "selected": p["selected"]} for p in kept],
+        win.close({"pages": [dict({k: p[k] for k in ("index", "blank", "image", "paper") if p.get(k) is not None},
+                                  rotate=p["rotate"], crop=p["crop"], selected=p["selected"]) for p in kept],
                    "mode": mode.get(), "password": password})
 
     win.button("Save copy", go, primary=True)
@@ -1323,7 +1568,8 @@ def organize_window(path, password=None):
     render()
     win.root.after(50, lambda: load(0))
 
-    _hook("organize", window=win, pages=pages, render=render, crop=crop, go=go)
+    _hook("organize", window=win, pages=pages, render=render, crop=crop, go=go, add_blank=add_blank,
+          paper=paper, insert=insert)
     return win.run(auto=lambda: None)
 
 
@@ -1493,8 +1739,8 @@ def installer_window(terms_text, steps, work, windows11=False, signer=""):
                   fill="x", pady=(6, 0))
         classic = None
         if windows11:
-            box, classic = win.check(page, "Show VitePDF at the top of the right-click menu "
-                                           "(switches Windows to its classic full menu)", True)
+            box, classic = win.check(page, "Ask Windows for its classic full right-click menu "
+                                           "(newer Windows 11 versions keep VitePDF under Show more options)", True)
             box.pack(anchor="w", pady=(12, 0))
         accept_box, accept = win.check(win.foot, "I accept the terms")
         accept_box.pack(side="left", padx=24)

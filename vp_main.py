@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 
 import vp_core as core
-from vp_core import APP_NAME, IMAGE_EXTS, PDF_EXTS, PRESETS, VERSION, data_dir, log
+from vp_core import APP_NAME, EML_EXTS, IMAGE_EXTS, MD_EXTS, PDF_EXTS, PRESETS, VERSION, data_dir, log
 
 USAGE = """VitePDF %s
 Usage:
@@ -23,13 +23,17 @@ Usage:
              img-compress  optimized | under1mb | under200kb | custom
              img-convert   jpg | png
              img-resize | img-bw | img-clean | img-repair        (option: x)
+             img-stitch    h:scale | h:pad | v:scale | v:pad     (two or more pictures)
   PDFs       pdf-compress  optimized | under1mb | under350kb | custom
              pdf-tojpg     best | optimized | under1mb | custom
              pdf-rotate    right | left
              pdf-split | pdf-organize | pdf-bw | pdf-clean | pdf-password | pdf-repair
   both       merge         original | optimized | under1mb | under350kb | custom
              preset        1 | 2
+  emails     eml-topdf     a4 | long            (saved .eml files; always offline)
+  Markdown   md-topdf      x                    (.md files)
   folder     capture x <folder> | scroll x <folder> | blank x <folder>
+  keyboard   pick x desktop      (the VitePDF menu for the files selected in File Explorer)
 
   --now      run at once: no multi-select queue and no windows. Extra values:
              --limit 500KB   --bw   --mode add|remove   --size 600x600  --fit crop|fit
@@ -51,6 +55,9 @@ ACTIONS = {
     "pdf-repair": ("pdf", ""),
     "merge": ("both", "Merge"), "preset": ("both", ""), "presets": ("both", ""),
     "tools": ("both", ""),
+    "img-stitch": ("image", ""),
+    "eml-topdf": ("eml", ""), "eml-options": ("eml", ""),
+    "md-topdf": ("md", ""),
 }
 ALIASES = {"img-merge": "merge", "pdf-merge": "merge"}
 
@@ -67,6 +74,7 @@ def _jobs():
         "pdf-bw": ops.job_pdf_bw, "pdf-clean": ops.job_pdf_clean,
         "pdf-password": ops.job_pdf_password, "pdf-repair": ops.job_pdf_repair,
         "merge": ops.job_merge,
+        "img-stitch": ops.job_img_stitch, "eml-topdf": ops.job_eml, "md-topdf": ops.job_md,
     }
 
 
@@ -95,8 +103,10 @@ def emit(line):
 
 
 def _sort_files(files, kinds, report):
-    exts = {"image": IMAGE_EXTS, "pdf": PDF_EXTS, "both": IMAGE_EXTS + PDF_EXTS}[kinds]
-    what = {"image": "a picture", "pdf": "a PDF", "both": "a picture or PDF"}[kinds]
+    exts = {"image": IMAGE_EXTS, "pdf": PDF_EXTS, "both": IMAGE_EXTS + PDF_EXTS,
+            "eml": EML_EXTS, "md": MD_EXTS}[kinds]
+    what = {"image": "a picture", "pdf": "a PDF", "both": "a picture or PDF",
+            "eml": "a saved email (.eml)", "md": "a Markdown file (.md)"}[kinds]
     good = []
     for f in files:
         f = Path(f)
@@ -243,8 +253,36 @@ def run(action, option, files, interactive, extra=None):
         ui.presets_window(on_change=shell.refresh_menu) if ui else None
         return 0
 
+    if action == "eml-options":
+        if ui:
+            settings = ops.load_settings()
+            got = ui.eml_options_window(bool(settings.get("eml_header", True)))
+            if got:
+                settings["eml_header"] = got["header"]
+                ops.save_settings(settings)
+        return 0
+
     files = _sort_files(files, ACTIONS[action][0], report)
     ordered = False
+    if action == "img-stitch" and option == "ask":
+        option = "h:scale"
+        if ui:
+            if len(files) < 2:
+                ui.message_window("Nothing to do", "Select two or more pictures, then choose Stitch pictures.")
+                return 0
+            settings = ops.load_settings()
+            got = ui.order_window(
+                files, heading="Stitch pictures", ok="Stitch", name="stitch",
+                sub="Drag to set the order. The top picture comes first: on the left, or at the top.",
+                sizes=[("h", "Side by side"), ("v", "Top to bottom")], sizes_label="Direction",
+                size=settings.get("stitch_dir", "h"),
+                more=[("scale", "Scale to match"), ("pad", "Keep sizes, fill with white")],
+                more_label="Different sizes", more_value=settings.get("stitch_fit", "scale"))
+            if not got:
+                return 0
+            files, option = got["files"], "%s:%s" % (got["size"], got["more"])
+            settings["stitch_dir"], settings["stitch_fit"] = got["size"], got["more"]
+            ops.save_settings(settings)
     if action == "tools":
         if not ui or not files:
             return 0
@@ -390,6 +428,58 @@ def run(action, option, files, interactive, extra=None):
         for line in report.lines:
             emit(line)
     return 3 if report.failed else 0
+
+
+def _kind_of(files):
+    """Which menu fits these files: "image", "pdf", "both", "eml", "md" or None."""
+    exts = {Path(f).suffix.lower() for f in files}
+    if not exts:
+        return None
+    if exts <= set(IMAGE_EXTS):
+        return "image"
+    if exts <= set(PDF_EXTS):
+        return "pdf"
+    if exts <= set(IMAGE_EXTS + PDF_EXTS):
+        return "both"
+    if exts <= set(EML_EXTS):
+        return "eml"
+    if exts <= set(MD_EXTS):
+        return "md"
+    return None
+
+
+def _pick():
+    """Keyboard shortcut: show the VitePDF menu for the files selected in File Explorer.
+    Used because Windows 11 moved right-click entries like ours under "Show more options"."""
+    import vp_shell as shell
+    import vp_ui as ui
+    files, where = shell.explorer_selection()
+    files = [f for f in files if os.path.isfile(f)][:500]
+    kind = _kind_of(files)
+    if not files:
+        ui.message_window("Nothing selected",
+                          "Select one or more files in a File Explorer window, then press %s again.\n\n"
+                          "It works on pictures, PDFs, saved emails (.eml) and Markdown files (.md)."
+                          % shell.MENU_HOTKEY.replace("+", " + ").title()
+                          + ("" if where != "desktop" else
+                             "\n\nFiles lying on the Desktop itself cannot be picked up this way. "
+                             "Open the Desktop folder in File Explorer, or use right-click, Show more options."),
+                          name="picknone")
+        return 0
+    if kind is None:
+        ui.message_window("Nothing to do", "VitePDF works on pictures, PDFs, saved emails (.eml) and "
+                          "Markdown files (.md). Select files of one of these kinds "
+                          "(pictures and PDFs can be mixed).", name="pickkind")
+        return 0
+    got = ui.quick_window(kind, len(files), Path(files[0]).name)
+    if not got:
+        return 0
+    try:
+        os.chdir(str(data_dir()))
+    except OSError:
+        pass
+    action, option = got.split(":", 1)
+    return run(action, option, [os.path.abspath(f) for f in files], interactive=True)
 
 
 def _folder_action(action, folder):
@@ -583,6 +673,8 @@ def main(argv):
     action, option = ALIASES.get(args[0], args[0]), args[1]
     if action in ("capture", "scroll", "blank"):
         return _folder_action(action, args[2])
+    if action == "pick":
+        return _pick()
     if action not in ACTIONS:
         print(USAGE)
         return 2

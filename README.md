@@ -101,11 +101,43 @@ VitePDF stays silent when everything went as asked. A message appears only when 
 
 A window lists the files before merging. Drag the rows, or use **Move up** and **Move down**, to set the page order, pick the result size, then **Merge**. Windows does not tell programs the order in which you clicked the files, so the list starts in file-name order. Up to 100 files can be selected at once (a Windows limit).
 
+## New in 1.5.0
+
+- **Saved emails (.eml) to PDF.** Right-click a saved email, VitePDF, *Email to PDF* (A4 pages) or
+  *Email to PDF, one long page*. The PDF holds the header (from, to, date, attachments), the email
+  as it looks, and attached pictures, PDFs and emails as extra pages. A password-protected attached
+  PDF cannot be added and is named as such. *Email options* switches the header block on or off.
+  This works fully offline: Microsoft Edge, already part of Windows, draws the cleaned email with
+  every route to the internet closed. Pictures an email keeps on the internet are left out and
+  shown as empty boxes. Nothing is fetched, no link is opened, no script runs.
+- **Markdown (.md) to PDF.** Right-click a .md file, VitePDF, *To PDF*. Headings, lists, tables,
+  code and links are formatted, and what was typed is what is shown: numbered titles keep their
+  numbers, words in pointed brackets such as <date> are kept, line breaks are kept, and web
+  addresses typed as plain text can be clicked. Pictures inside the file's own folder are shown.
+- **Stitch pictures.** Select two or more pictures, VitePDF, *Stitch pictures*. Choose side by side
+  or top to bottom, set the order, and choose whether different sizes are scaled to match (nothing
+  is enlarged) or kept, with white filling the gaps.
+- **Organize pages can add and reshape pages.** *Blank page* adds an empty page after the selected
+  one. *Add picture* adds pictures as pages. *Paper and margin* puts the selected pages on A4,
+  Letter, Legal or their own size with a margin, made smaller to fit and never larger; a page too
+  long for the paper is continued on further pages and cut between lines.
+- **Keyboard menu.** Select files in File Explorer and press **Ctrl + Alt + Shift + V**: the
+  VitePDF menu opens for them. Press a number or click.
+- **Sharper on large and scaled displays.** The Setup windows follow the display scaling, and the
+  icons are stored in the format every part of Windows reads.
+
+### Windows 11 and the right-click menu
+
+Windows 11 has a short right-click menu that only lists apps registered in Microsoft's newer way.
+VitePDF's entry is in the full menu: choose **Show more options**, or hold **Shift** while you
+right-click. Recent Windows 11 updates no longer follow the "classic menu" setting that earlier
+VitePDF versions switched on, so the keyboard menu above is the quickest way in.
+
 ## Install
 
 ### With Setup.exe (one file, no internet)
 
-1. Double-click **VitePDF-Setup-1.4.0.exe**.
+1. Double-click **VitePDF-Setup-1.5.0.exe**.
 2. If Windows shows a blue "Windows protected your PC" box, choose **More info**, then **Run anyway**. The box appears because the file has no paid publisher certificate.
 3. Read the welcome window, tick **I accept**, choose **Install**.
 
@@ -166,6 +198,9 @@ Run steps 2 and 3 again after any change to any file.
 - **Remove hidden data** removes document information, scripts, and attachments (also those fixed to a page), then opens the saved copy again to check. If anything is left it says so.
 - **Crop hides, it does not delete**: the cropped-away part of a page is still inside the file.
 - A black and white copy of a PDF changes its pictures; coloured text and drawings keep their colour.
+- **Pages put on new paper** (Paper and margin) are drawn again: their links and form fields are not carried over; text can still be selected. On pages cut from a long page, words hidden in the margin can still be found by search.
+- **Emails**: a password-protected PDF attached to an email is not added; the page header names it. Other attachments (Word, Excel, ZIP) are listed by name only. Files ending in .msg are a different format and are not read.
+- **The keyboard menu** reads the selection of a File Explorer window. Files lying on the Desktop itself are not picked up; open the Desktop folder in File Explorer instead.
 - A log is kept in `%LOCALAPPDATA%\VitePDF\vitepdf.log`; presets and recent sizes are in `settings.json` beside it.
 
 ## Troubleshooting

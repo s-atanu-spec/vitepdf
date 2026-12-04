@@ -22,6 +22,7 @@ from vp_core import (KB, LADDER, LOW_LEVEL, OPT_LEVEL, PRESETS, SourceImage,
                      _encode_jpeg, _find_level, _finish, _lower_first, _opener,
                      _pikepdf, _pil, _reason, _release, compress_pdf, fmt_size,
                      images_to_pdf, log, unique_path, write_file)
+from vp_core import Skip
 
 PARAMS = {}                                 # filled by a window before its job runs
 
@@ -755,8 +756,94 @@ def crop_box(mediabox, rotation, frac):
     return [xs[0], ys[0], xs[1], ys[1]]
 
 
+MM = 72.0 / 25.4
+
+
+def clean_cuts(image, slice_px, look_back=0.2):
+    """Where to cut a tall page picture into pieces of at most slice_px rows: at an empty
+    band between lines when one lies in the last part of the piece, otherwise at the limit.
+    -> [row, ...] ending with the picture's height."""
+    Image = _pil()
+    h = image.height
+    ink = image.convert("L").point(lambda v: 255 if v < 244 else 0).resize((1, h), Image.BOX)
+    empty = [v == 0 for v in ink.tobytes()]
+    cuts, pos = [], 0
+    slice_px = max(8, int(slice_px))
+    while h - pos > slice_px:
+        limit = pos + slice_px
+        best = None
+        row = limit
+        low = limit - max(4, int(slice_px * look_back))
+        while row > low:
+            if empty[row - 1]:
+                end = row
+                while row > low and empty[row - 1]:
+                    row -= 1
+                best = (row + end) // 2 if end < limit or row > low else end
+                break
+            row -= 1
+        cut = best if best and best > pos + 4 else limit
+        cuts.append(cut)
+        pos = cut
+    cuts.append(h)
+    return cuts
+
+
+def place_on_paper(dst, one, paper="A4", margin_mm=10, split=False):
+    """Draw the single page of the PDF `one` onto fresh pages of dst.
+
+    paper: "keep" (the page's own size) or a name from PAPER. The page is made smaller to
+    fit inside the margins, never larger. With split, a page too tall for the paper is
+    continued on further pages, cut between lines where possible.
+    -> number of pages added. Links and form fields of the page are not carried over."""
+    pikepdf = _pikepdf()
+    page = one.pages[0]
+    x0, y0, x1, y1 = [float(v) for v in page.trimbox]
+    pw, ph = x1 - x0, y1 - y0
+    if int(page.obj.get("/Rotate", 0)) % 180:
+        pw, ph = ph, pw
+    m = max(0.0, min(float(margin_mm), 60.0)) * MM
+    if paper == "keep" or paper not in PAPER:
+        W, H = pw, ph
+    else:
+        W, H = PAPER[paper]
+        if pw > ph * 1.15 and not split:
+            W, H = H, W                                   # a wide page goes on wide paper
+    cw, ch = W - 2 * m, H - 2 * m
+    if cw < 36 or ch < 36:
+        raise Skip("the margin is too large for this paper")
+    formx = dst.copy_foreign(page.as_form_xobject())
+
+    def add(scale, left, top, clip):
+        new = dst.add_blank_page(page_size=(W, H))
+        name = new.add_resource(formx, pikepdf.Name.XObject)
+        rect = pikepdf.Rectangle(left, top - ph * scale, left + pw * scale, top)
+        draw = new.calc_form_xobject_placement(formx, name, rect, allow_shrink=True, allow_expand=True)
+        new.contents_add(b"q %.3f %.3f %.3f %.3f re W n\n" % clip + draw + b"\nQ\n")
+
+    wide = min(cw / pw, 1.0)
+    if not split or ph * wide <= ch + 0.5:
+        s = min(cw / pw, ch / ph, 1.0)
+        add(s, m + (cw - pw * s) / 2.0, H - m - (ch - ph * s) / 2.0, (m, m, cw, ch))
+        return 1
+    s = wide
+    buf = io.BytesIO()
+    one.save(buf)
+    shot = render_page(open_for_render(buf.getvalue()), 0, dpi=48, max_side=20000)
+    per = shot.height / ph                                # picture rows per PDF point
+    cuts = clean_cuts(shot, int(ch / s * per))
+    pos = 0
+    for cut in cuts[:400]:
+        a, b = pos / per, min(cut / per, ph)              # this piece, in points from the top
+        piece = (b - a) * s
+        add(s, m + (cw - pw * s) / 2.0, H - m + a * s, (m, H - m - piece, cw, piece))
+        pos = cut
+    return min(len(cuts), 400)
+
+
 def job_pdf_organize(files, _option, report, status):
-    """PARAMS: pages = [{index, rotate, crop, selected}], mode = one | selected | each."""
+    """PARAMS: pages = [{index | blank | image, rotate, crop, selected, paper}],
+    mode = one | selected | each. paper = {"size", "margin", "split"}."""
     pikepdf = _pikepdf()
     f = files[0]
     status["text"] = "Saving pages"
@@ -771,19 +858,57 @@ def job_pdf_organize(files, _option, report, status):
             report.info("No pages to save.")
             return
 
+        notes = set()
+
+        def shape(page, e):
+            if e.get("rotate"):
+                page.rotate(int(e["rotate"]), relative=True)
+            if e.get("crop"):
+                total = int(page.obj.get("/Rotate", 0))
+                box = crop_box(page.mediabox, total, e["crop"])
+                page.obj.MediaBox = box
+                page.obj.CropBox = box
+
         def build(part):
             dst = pikepdf.new()
-            for e in part:
-                page = core.copy_pages(dst, src, [e["index"]])[0]
-                if e.get("rotate"):
-                    page.rotate(int(e["rotate"]), relative=True)
-                if e.get("crop"):
-                    total = int(page.obj.get("/Rotate", 0))
-                    box = crop_box(page.mediabox, total, e["crop"])
-                    page.obj.MediaBox = box
-                    page.obj.CropBox = box
-            core.carry_form(dst, src)
-            return _pdf_bytes(dst)
+            held = []                                 # helper documents stay open until the save
+            try:
+                for e in part:
+                    paper = e.get("paper")
+                    if "index" in e and not paper:
+                        shape(core.copy_pages(dst, src, [e["index"]])[0], e)
+                        continue
+                    if e.get("blank") and not paper:
+                        dst.add_blank_page(page_size=tuple(e["blank"]))
+                        continue
+                    if "index" in e:
+                        one = pikepdf.new()
+                        one.pages.append(src.pages[e["index"]])
+                        if one.pages[0].obj.get("/Annots"):
+                            notes.add("links")
+                            del one.pages[0].obj["/Annots"]
+                    elif e.get("blank"):
+                        one = pikepdf.new()
+                        one.add_blank_page(page_size=tuple(e["blank"]))
+                    else:
+                        item = SourceImage(Path(e["image"]))
+                        one = pikepdf.open(io.BytesIO(images_to_pdf([item], "original")[0]))
+                        _release([item])
+                    held.append(one)
+                    shape(one.pages[0], e)
+                    if paper:
+                        place_on_paper(dst, one, paper.get("size", "A4"), paper.get("margin", 10),
+                                       bool(paper.get("split")))
+                    else:
+                        dst.pages.append(one.pages[0])
+                core.carry_form(dst, src)
+                return _pdf_bytes(dst)
+            finally:
+                for one in held:
+                    try:
+                        one.close()
+                    except Exception:
+                        pass
 
         if mode == "each":
             for n, e in enumerate(entries, 1):
@@ -791,6 +916,11 @@ def job_pdf_organize(files, _option, report, status):
         else:
             stem = f.stem + ("_pages" if mode == "selected" else "_organized")
             _save(report, f.parent, stem, ".pdf", build(entries))
+        if notes:
+            report.info("Pages put on new paper are drawn again: their links and form fields are not "
+                        "carried over. Text can still be selected.")
+    except Skip as e:
+        report.fail("%s: not saved, %s." % (f.name, e))
     except Exception as e:
         _fail(report, f, "saved", e)
 
@@ -828,3 +958,123 @@ def save_capture(folder, im):
     out = write_file(unique_path(folder, "vitepdf-capture"),
                      picture_to_pdf(im))
     return out
+
+
+# --------------------------------------------------------------------------
+# Stitch pictures, saved emails and Markdown files
+# --------------------------------------------------------------------------
+
+STITCH_MAX_SIDE = 30000          # longest side of a stitched picture, in pixels
+
+
+def stitch(images, direction="h", fit="scale"):
+    """Join pictures side by side ("h") or top to bottom ("v").
+    fit "scale": every picture is brought to the smallest height (or width), so nothing is
+    enlarged. fit "pad": sizes are kept and the gaps are filled with white."""
+    Image = _pil()
+    if len(images) < 2:
+        raise ValueError("two or more pictures are needed")
+    across = direction == "h"
+    ims = []
+    if fit == "scale":
+        target = min((im.height if across else im.width) for im in images)
+        for im in images:
+            w, h = im.size
+            if across and h != target:
+                im = im.resize((max(1, round(w * target / h)), target), Image.LANCZOS)
+            elif not across and w != target:
+                im = im.resize((target, max(1, round(h * target / w))), Image.LANCZOS)
+            ims.append(im)
+    else:
+        ims = list(images)
+    total = sum((im.width if across else im.height) for im in ims)
+    other = max((im.height if across else im.width) for im in ims)
+    if total > STITCH_MAX_SIDE or other > STITCH_MAX_SIDE or total * other > 250_000_000:
+        raise Skip("the stitched picture would be too large")
+    out = Image.new("RGB", (total, other) if across else (other, total), (255, 255, 255))
+    pos = 0
+    for im in ims:
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            im = im.convert("RGBA")
+            mask = im.split()[3]
+        else:
+            mask = None
+        rgb = im.convert("RGB")
+        if across:
+            out.paste(rgb, (pos, (other - im.height) // 2), mask)
+            pos += im.width
+        else:
+            out.paste(rgb, ((other - im.width) // 2, pos), mask)
+            pos += im.height
+    return out
+
+
+def job_img_stitch(files, option, report, status):
+    """option: "h:scale", "h:pad", "v:scale" or "v:pad"."""
+    direction, _sep, fit = (option or "h:scale").partition(":")
+    direction = "v" if direction == "v" else "h"
+    fit = "pad" if fit == "pad" else "scale"
+    if len(files) < 2:
+        report.info("Select two or more pictures, then choose Stitch pictures.")
+        return
+    status["text"] = "Stitching %d pictures" % len(files)
+    status["name"] = files[0].name
+    try:
+        images, lossless = [], True
+        for f in files:
+            if status.get("cancel"):
+                return
+            item = SourceImage(f)                     # the usual checks: size, format, pixels
+            if item.format in ("JPEG", "MPO") or f.suffix.lower() in (".heic", ".heif"):
+                lossless = False
+            _release([item])
+            images.append(_open_plain(f))
+        out = stitch(images, direction, fit)
+        if lossless:
+            data, ext = _png_bytes(out), ".png"
+        else:
+            buf = io.BytesIO()
+            out.save(buf, "JPEG", quality=95, subsampling=0, optimize=True)
+            data, ext = buf.getvalue(), ".jpg"
+        _save(report, files[0].parent, files[0].stem + " stitched", ext, data)
+    except Skip as e:
+        report.fail("Stitch: not done, %s." % e)
+    except Exception as e:
+        _fail(report, files[0], "stitched", e)
+
+
+def job_eml(files, option, report, status):
+    """option: "a4" or "long". Offline: nothing is fetched from the internet."""
+    import vp_eml
+    long = option == "long"
+    header = bool(load_settings().get("eml_header", True))
+    outside = locked = 0
+    for f in _steps(files, status, "Converting"):
+        try:
+            data, counts = vp_eml.email_to_pdf(Path(f).read_bytes(), long=long, header=header)
+            _save(report, f.parent, f.stem + (" (long page)" if counts.get("long") else ""), ".pdf", data)
+            outside += counts.get("outside", 0)
+            locked += counts.get("att_pdf_locked", 0)
+            if long and not counts.get("long"):
+                report.info("%s: saved with A4 pages (one long page was not possible)." % f.name)
+        except vp_eml.Problem as e:
+            report.fail("%s: %s" % (f.name, e))
+        except Exception as e:
+            _fail(report, f, "converted", e)
+    if locked:
+        report.info("%d attached PDF%s password protected and could not be added. The page header names %s."
+                    % (locked, " is" if locked == 1 else "s are", "it" if locked == 1 else "them"))
+    if outside:
+        log("eml: %d picture(s) kept on the internet were left out" % outside)
+
+
+def job_md(files, _option, report, status):
+    import vp_eml
+    for f in _steps(files, status, "Converting"):
+        try:
+            data, _counts = vp_eml.markdown_to_pdf(Path(f).read_bytes(), title=f.stem, base_dir=f.parent)
+            _save(report, f.parent, f.stem, ".pdf", data)
+        except vp_eml.Problem as e:
+            report.fail("%s: %s" % (f.name, e))
+        except Exception as e:
+            _fail(report, f, "converted", e)

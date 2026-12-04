@@ -29,7 +29,7 @@ import traceback
 from pathlib import Path
 
 APP_NAME = "VitePDF"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 # The author's signing key. A signed copy must carry this key or setup stops.
 AUTHOR_KEY = "A88B A544 E686 3A3C 1877 0B0C 3C40 DEBC"
 AUTHOR = "Atanu Sarkar"
@@ -39,6 +39,8 @@ KB = 1024
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".jfif", ".png", ".heic", ".heif", ".webp", ".bmp")
 PDF_EXTS = (".pdf",)
+EML_EXTS = (".eml",)
+MD_EXTS = (".md", ".markdown")
 
 # "limit" is the largest file we accept for a size preset. It sits a little
 # under the advertised size so the result passes websites that count 1 MB as

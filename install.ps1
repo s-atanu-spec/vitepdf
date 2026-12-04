@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$AppVersion = '1.4.0'
+$AppVersion = '1.5.0'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Python 3.13.17 is the last 3.13 release with a Windows installer. Older
 # patch levels miss security fixes and are not accepted.
@@ -42,7 +42,7 @@ function Test-Checksums($dir) {
         if ($hash -ne $parts[0]) { throw ('This file was changed or damaged: ' + $name) }
         $listed += $name
     }
-    foreach ($need in @('vitepdf.py', 'vp_core.py', 'vp_ops.py', 'vp_ui.py', 'vp_shell.py', 'vp_main.py', 'install.ps1', 'install.bat', 'requirements.txt', 'launcher.cs', 'vitepdf_sign.py', 'TERMS.txt')) {
+    foreach ($need in @('vitepdf.py', 'vp_core.py', 'vp_ops.py', 'vp_ui.py', 'vp_shell.py', 'vp_main.py', 'vp_eml.py', 'install.ps1', 'install.bat', 'requirements.txt', 'launcher.cs', 'vitepdf_sign.py', 'TERMS.txt')) {
         if ($listed -notcontains $need) { throw ('SHA256SUMS.txt does not cover ' + $need) }
     }
     return $listed.Count
@@ -51,41 +51,79 @@ function Test-Checksums($dir) {
 function Show-Welcome($dir) {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
+    # Sharp text on large and scaled displays. Without this, Windows enlarges the whole
+    # window as a picture and everything in it looks soft.
+    try {
+        Add-Type -Namespace VitePDF -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+        [void][VitePDF.Dpi]::SetProcessDPIAware()
+    } catch { }
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $terms = [System.IO.File]::ReadAllText((Join-Path $dir 'TERMS.txt'))
     $terms = $terms -replace "`r?`n", "`r`n"
 
     $form = New-Object System.Windows.Forms.Form
+    # Sizes below are written for a normal display (96 dots per inch). Every one of them is
+    # multiplied by $k, the display scaling, here in the script. Windows Forms' own automatic
+    # scaling is switched off: it enlarged the content but not the window, which cut off the buttons.
+    $k = 1.0
+    try {
+        $probe = [System.Drawing.Graphics]::FromHwnd([System.IntPtr]::Zero)
+        $k = [Math]::Max(1.0, $probe.DpiX / 96.0)
+        $probe.Dispose()
+    } catch { $k = 1.0 }
+    try {
+        # Never taller than the screen: on a small screen with strong scaling the layout is held back.
+        $room = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - 70
+        if ((580 * $k) -gt $room) { $k = [Math]::Max(1.0, $room / 580.0) }
+    } catch { }
+    $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
     $form.Text = 'VitePDF ' + $AppVersion + ' Setup'
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
-    $form.ClientSize = New-Object System.Drawing.Size(620, 580)
+    $form.ClientSize = New-Object System.Drawing.Size([int](620 * $k), [int](580 * $k))
     $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
     $form.TopMost = $true
 
     try {
         $icon = New-Object System.Drawing.Icon((Join-Path $dir 'vitepdf.ico'), 48, 48)
         $form.Icon = $icon
+    } catch { }
+    try {
+        # The logo is read from the PNG copy. Turning the icon file into a picture gives
+        # coloured noise on some Windows versions, because the icon stores its sizes as PNG.
+        $logoBytes = [System.IO.File]::ReadAllBytes((Join-Path $dir 'vitepdf.png'))
+        $logoStream = New-Object System.IO.MemoryStream(,$logoBytes)
         $pic = New-Object System.Windows.Forms.PictureBox
-        $pic.Location = New-Object System.Drawing.Point(20, 16)
-        $pic.Size = New-Object System.Drawing.Size(48, 48)
-        $pic.Image = $icon.ToBitmap()
+        $pic.Location = New-Object System.Drawing.Point([int](20 * $k), [int](16 * $k))
+        $pic.Size = New-Object System.Drawing.Size([int](48 * $k), [int](48 * $k))
+        # Drawn once at exactly the size it is shown in, with the best resampling, so it stays sharp.
+        $logoFull = [System.Drawing.Image]::FromStream($logoStream)
+        $logoSide = [int](48 * $k)
+        $logoSmall = New-Object System.Drawing.Bitmap($logoSide, $logoSide)
+        $g = [System.Drawing.Graphics]::FromImage($logoSmall)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+        $g.DrawImage($logoFull, 0, 0, $logoSide, $logoSide)
+        $g.Dispose()
+        $pic.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $pic.Image = $logoSmall
         $form.Controls.Add($pic)
     } catch { }
 
     $title = New-Object System.Windows.Forms.Label
     $title.Text = 'VitePDF ' + $AppVersion
     $title.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
-    $title.Location = New-Object System.Drawing.Point(80, 12)
+    $title.Location = New-Object System.Drawing.Point([int](80 * $k), [int](12 * $k))
     $title.AutoSize = $true
     $form.Controls.Add($title)
 
     $sub = New-Object System.Windows.Forms.Label
     $sub.Text = 'Right-click image and PDF tools.  Created by Atanu Sarkar. Made with Claude.'
-    $sub.Location = New-Object System.Drawing.Point(82, 44)
+    $sub.Location = New-Object System.Drawing.Point([int](82 * $k), [int](44 * $k))
     $sub.AutoSize = $true
     $form.Controls.Add($sub)
 
@@ -94,8 +132,8 @@ function Show-Welcome($dir) {
     $box.DetectUrls = $false
     $box.ScrollBars = [System.Windows.Forms.RichTextBoxScrollBars]::Vertical
     $box.BackColor = [System.Drawing.Color]::White
-    $box.Location = New-Object System.Drawing.Point(20, 80)
-    $box.Size = New-Object System.Drawing.Size(580, 410)
+    $box.Location = New-Object System.Drawing.Point([int](20 * $k), [int](80 * $k))
+    $box.Size = New-Object System.Drawing.Size([int](580 * $k), [int](410 * $k))
     # One left edge for plain text and one for list items; wrapped lines of
     # an item start under its first word.
     $bold = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
@@ -109,17 +147,17 @@ function Show-Welcome($dir) {
         $box.SelectionFont = $form.Font
         if ($mark -ne '' -or ($lead -gt 0 -and $lead -lt 4)) {
             if ($mark -eq '') { $mark = [string][char]0x2022 }
-            $box.SelectionIndent = 12
-            $box.SelectionHangingIndent = 22
-            $box.SelectionTabs = @(34)
+            $box.SelectionIndent = [int](12 * $k)
+            $box.SelectionHangingIndent = [int](22 * $k)
+            $box.SelectionTabs = @([int](34 * $k))
             $box.AppendText($mark + "`t" + $rest + "`n")
         } elseif ($lead -ge 4) {
-            $box.SelectionIndent = 34
-            $box.SelectionHangingIndent = 0
+            $box.SelectionIndent = [int](34 * $k)
+            $box.SelectionHangingIndent = [int](0 * $k)
             $box.AppendText($rest + "`n")
         } else {
-            $box.SelectionIndent = 0
-            $box.SelectionHangingIndent = 0
+            $box.SelectionIndent = [int](0 * $k)
+            $box.SelectionHangingIndent = [int](0 * $k)
             if ($rest.Length -gt 3 -and $rest -ceq $rest.ToUpper()) { $box.SelectionFont = $bold }
             $box.AppendText($rest + "`n")
         }
@@ -131,8 +169,8 @@ function Show-Welcome($dir) {
 
     $install = New-Object System.Windows.Forms.Button
     $install.Text = 'Install'
-    $install.Location = New-Object System.Drawing.Point(418, 536)
-    $install.Size = New-Object System.Drawing.Size(86, 28)
+    $install.Location = New-Object System.Drawing.Point([int](418 * $k), [int](536 * $k))
+    $install.Size = New-Object System.Drawing.Size([int](86 * $k), [int](28 * $k))
     $install.Enabled = $false
     $install.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $form.Controls.Add($install)
@@ -140,15 +178,15 @@ function Show-Welcome($dir) {
 
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Cancel'
-    $cancel.Location = New-Object System.Drawing.Point(514, 536)
-    $cancel.Size = New-Object System.Drawing.Size(86, 28)
+    $cancel.Location = New-Object System.Drawing.Point([int](514 * $k), [int](536 * $k))
+    $cancel.Size = New-Object System.Drawing.Size([int](86 * $k), [int](28 * $k))
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $form.Controls.Add($cancel)
     $form.CancelButton = $cancel
 
     $check = New-Object System.Windows.Forms.CheckBox
     $check.Text = 'I have read and accept the terms. Install VitePDF.'
-    $check.Location = New-Object System.Drawing.Point(20, 502)
+    $check.Location = New-Object System.Drawing.Point([int](20 * $k), [int](502 * $k))
     $check.AutoSize = $true
     $check.Add_CheckedChanged({ $this.FindForm().AcceptButton.Enabled = $this.Checked })
     $form.Controls.Add($check)
@@ -272,6 +310,14 @@ try {
             $long.IconLocation = (Join-Path (Split-Path -Parent $exe) 'app\vitepdf_scroll.ico')
             $long.Description = 'Capture a long page to a PDF while it scrolls'
             $long.Save()
+            $menu = $shell.CreateShortcut((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\VitePDF Menu.lnk'))
+            $menu.TargetPath = $exe
+            $menu.Arguments = 'pick x desktop'
+            $menu.WorkingDirectory = (Split-Path -Parent $exe)
+            $menu.Hotkey = 'CTRL+ALT+SHIFT+V'
+            $menu.IconLocation = (Join-Path (Split-Path -Parent $exe) 'app\vitepdf.ico')
+            $menu.Description = 'VitePDF menu for the files selected in File Explorer'
+            $menu.Save()
         } catch { }
     }
     exit 0

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 import vp_core as core
-from vp_core import APP_NAME, AUTHOR, IMAGE_EXTS, PDF_EXTS, PRESETS, VERSION, data_dir, log
+from vp_core import APP_NAME, AUTHOR, EML_EXTS, IMAGE_EXTS, MD_EXTS, PDF_EXTS, PRESETS, VERSION, data_dir, log
 
 MENU_KEY = r"Software\Classes\SystemFileAssociations\%s\shell\VitePDF"
 OLD_MENU_KEY = r"Software\Classes\SystemFileAssociations\%s\shell\PDFit"      # version 1.0
@@ -26,8 +26,12 @@ FOLDER_KEY = r"Software\Classes\Directory\Background\shell\VitePDF"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VitePDF"
 CLASSIC_MENU_KEY = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
 
+# Entries of the separate email test tool; removed when VitePDF 1.5.0 or later is installed.
+OLD_TEST_KEYS = tuple(r"Software\Classes\SystemFileAssociations\.eml\shell\VitePDFEmailTest" + s
+                      for s in ("", "Pictures", "Long"))
+
 APP_FILES = ("vitepdf.py", "vp_core.py", "vp_ops.py", "vp_ui.py", "vp_shell.py", "vp_main.py",
-             "vp_scroll.py", "vitepdf.ico", "vitepdf.png", "vitepdf_capture.ico", "vitepdf_scroll.ico",
+             "vp_scroll.py", "vp_eml.py", "vitepdf.ico", "vitepdf.png", "vitepdf_capture.ico", "vitepdf_scroll.ico",
              "README.md", "TERMS.txt", "LICENSE.txt")
 SOURCE_ONLY = ("requirements.txt", "uninstall.bat", "launcher.cs")
 
@@ -37,7 +41,7 @@ SOURCE_ONLY = ("requirements.txt", "uninstall.bat", "launcher.cs")
 # --------------------------------------------------------------------------
 
 def menu_tree(launch, icon, kind):
-    """kind: "image", "pdf" or "folder". launch: start of every command line."""
+    """kind: "image", "pdf", "eml", "md" or "folder". launch: start of every command line."""
     import vp_ops as ops
 
     def leaf(label, action, option="x", single=False, target='"%1"'):
@@ -69,6 +73,20 @@ def menu_tree(launch, icon, kind):
         }
         return {"MUIVerb": APP_NAME, "Icon": str(icon), "SubCommands": "", "shell": shell}
 
+    if kind == "eml":
+        shell = {
+            "01_a4": leaf("Email to PDF", "eml-topdf", "a4"),
+            "02_long": leaf("Email to PDF, one long page", "eml-topdf", "long"),
+            "03_options": leaf("Email options", "eml-options", single=True),
+            "09_about": about,
+        }
+        return {"MUIVerb": APP_NAME, "Icon": str(icon), "MultiSelectModel": "Player",
+                "SubCommands": "", "shell": shell}
+    if kind == "md":
+        shell = {"01_topdf": leaf("To PDF", "md-topdf"), "09_about": about}
+        return {"MUIVerb": APP_NAME, "Icon": str(icon), "MultiSelectModel": "Player",
+                "SubCommands": "", "shell": shell}
+
     # Windows shows at most 16 entries (groups and their items together) in a
     # menu built this way and silently drops the rest. Keep every menu at 14
     # or fewer; everything else lives in the "More tools" window.
@@ -82,6 +100,7 @@ def menu_tree(launch, icon, kind):
             "02_compress": group("Compress image", sizes("img-compress",
                                                          ("optimized", "under1mb", "under200kb"))),
             "04_tojpg": leaf("Convert to JPG", "img-convert", "jpg"),
+            "05_stitch": leaf("Stitch pictures", "img-stitch", "ask"),
         }
     else:
         shell = {
@@ -122,6 +141,10 @@ def dump_reg(launch, icon):
         _reg_lines(MENU_KEY % ext, menu_tree(launch, icon, "image"), out)
     for ext in PDF_EXTS:
         _reg_lines(MENU_KEY % ext, menu_tree(launch, icon, "pdf"), out)
+    for ext in EML_EXTS:
+        _reg_lines(MENU_KEY % ext, menu_tree(launch, icon, "eml"), out)
+    for ext in MD_EXTS:
+        _reg_lines(MENU_KEY % ext, menu_tree(launch, icon, "md"), out)
     _reg_lines(FOLDER_KEY, menu_tree(launch, icon, "folder"), out)
     return "\r\n".join(out)
 
@@ -172,6 +195,11 @@ def install_menu(launch, icon):
         _reg_delete(winreg, MENU_KEY % ext)
         _reg_write(winreg, MENU_KEY % ext,
                    menu_tree(launch, icon, "pdf" if ext in PDF_EXTS else "image"))
+    for ext in EML_EXTS + MD_EXTS:
+        _reg_delete(winreg, MENU_KEY % ext)
+        _reg_write(winreg, MENU_KEY % ext, menu_tree(launch, icon, "eml" if ext in EML_EXTS else "md"))
+    for key in OLD_TEST_KEYS:
+        _reg_delete(winreg, key)
     _reg_delete(winreg, FOLDER_KEY)
     _reg_write(winreg, FOLDER_KEY, menu_tree(launch, icon, "folder"))
     (data_dir() / "install.json").write_text(json.dumps({"launch": launch, "icon": str(icon)}),
@@ -189,7 +217,7 @@ def refresh_menu():
 
 def uninstall_menu():
     import winreg
-    for ext in IMAGE_EXTS + PDF_EXTS:
+    for ext in IMAGE_EXTS + PDF_EXTS + EML_EXTS + MD_EXTS:
         _reg_delete(winreg, MENU_KEY % ext)
         _reg_delete(winreg, OLD_MENU_KEY % ext)
     _reg_delete(winreg, FOLDER_KEY)
@@ -235,6 +263,13 @@ CAPTURE_HOTKEY = "CTRL+ALT+SHIFT+P"
 SCROLL_HOTKEY = "CTRL+ALT+SHIFT+S"
 
 
+MENU_HOTKEY = "CTRL+ALT+SHIFT+V"
+
+
+def _menu_shortcut_path():
+    return _shortcut_path().with_name("VitePDF Menu.lnk")
+
+
 def _capture_shortcut_path():
     return _shortcut_path().with_name("VitePDF Capture.lnk")
 
@@ -262,7 +297,9 @@ def make_shortcut(exe):
                VP_LNK2=str(_capture_shortcut_path()), VP_KEY=CAPTURE_HOTKEY,
                VP_ICO2=str(Path(exe).parent / "app" / "vitepdf_capture.ico"),
                VP_LNK3=str(_scroll_shortcut_path()), VP_KEY3=SCROLL_HOTKEY,
-               VP_ICO3=str(Path(exe).parent / "app" / "vitepdf_scroll.ico"))
+               VP_ICO3=str(Path(exe).parent / "app" / "vitepdf_scroll.ico"),
+               VP_LNK4=str(_menu_shortcut_path()), VP_KEY4=MENU_HOTKEY,
+               VP_ICO4=str(Path(exe).parent / "app" / "vitepdf.ico"))
     script = ("$w=New-Object -ComObject WScript.Shell;"
               "$s=$w.CreateShortcut($env:VP_LNK);"
               "$s.TargetPath=$env:VP_EXE;$s.WorkingDirectory=$env:VP_DIR;"
@@ -274,12 +311,106 @@ def make_shortcut(exe):
               "$l=$w.CreateShortcut($env:VP_LNK3);"
               "$l.TargetPath=$env:VP_EXE;$l.Arguments='scroll x desktop';"
               "$l.WorkingDirectory=$env:VP_DIR;$l.Hotkey=$env:VP_KEY3;$l.IconLocation=$env:VP_ICO3;"
-              "$l.Description='Capture a long page to a PDF while it scrolls';$l.Save()")
+              "$l.Description='Capture a long page to a PDF while it scrolls';$l.Save();"
+              "$m=$w.CreateShortcut($env:VP_LNK4);"
+              "$m.TargetPath=$env:VP_EXE;$m.Arguments='pick x desktop';"
+              "$m.WorkingDirectory=$env:VP_DIR;$m.Hotkey=$env:VP_KEY4;$m.IconLocation=$env:VP_ICO4;"
+              "$m.Description='VitePDF menu for the files selected in File Explorer';$m.Save()")
     try:
         subprocess.run([_system("powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script],
                        env=env, timeout=60, **_quiet())
     except Exception as e:
         log("shortcut failed: %r" % (e,))
+
+
+# --------------------------------------------------------------------------
+# The files selected in File Explorer (for the keyboard shortcut)
+# --------------------------------------------------------------------------
+
+_SELECTION_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$wins = @(); foreach ($line in ($env:VP_WINS -split "`t")) { if ($line) { $p = $line.Split('|', 2); $wins += ,@([int64]$p[0], $p[1]) } }
+$app = New-Object -ComObject Shell.Application
+$all = @($app.Windows())
+foreach ($w in $wins) {
+  $same = @($all | Where-Object { [int64]$_.HWND -eq $w[0] })
+  if ($same.Count -eq 0) { continue }
+  $pick = $null
+  if ($same.Count -gt 1) {
+    foreach ($t in $same) { $n = [string]$t.LocationName; if ($n -and ($w[1] -eq $n -or $w[1].StartsWith($n + ' - ') -or $w[1].StartsWith($n + ' and '))) { $pick = $t; break } }
+    if (-not $pick) { foreach ($t in $same) { if ($t.Document.SelectedItems().Count -gt 0) { $pick = $t; break } } }
+  }
+  if (-not $pick) { $pick = $same[0] }
+  foreach ($i in $pick.Document.SelectedItems()) { if (-not $i.IsFolder -or $i.Path -like '*.zip') { [Console]::Out.WriteLine($i.Path) } }
+  break
+}
+"""
+
+
+def _explorer_windows():
+    """File Explorer windows from front to back: [(handle, title)], and what is in front:
+    "explorer", "desktop" or "other"."""
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.windll.user32
+    found = []
+
+    def name_of(hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        user.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def title_of(hwnd):
+        buf = ctypes.create_unicode_buffer(512)
+        user.GetWindowTextW(hwnd, buf, 512)
+        return buf.value
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _l):
+        if user.IsWindowVisible(hwnd) and name_of(hwnd) in ("CabinetWClass", "ExploreWClass"):
+            found.append((int(hwnd), " ".join(title_of(hwnd).replace("|", " ").split())))
+        return True
+
+    user.EnumWindows(each, 0)                       # Windows lists them front to back
+    front = user.GetForegroundWindow()
+    kind = name_of(front) if front else ""
+    where = ("explorer" if kind in ("CabinetWClass", "ExploreWClass")
+             else "desktop" if kind in ("Progman", "WorkerW") else "other")
+    return found, where
+
+
+def explorer_selection():
+    """-> ([paths of the files selected in the front File Explorer window], where).
+    Read through Windows' own Shell.Application; nothing is changed and nothing is sent anywhere."""
+    if os.name != "nt":
+        return [], "other"
+    import subprocess
+    try:
+        wins, where = _explorer_windows()
+    except Exception as e:
+        log("selection: windows not listed: %r" % (e,))
+        return [], "other"
+    if not wins or where == "desktop":
+        return [], where
+    env = dict(os.environ, VP_WINS="\t".join("%d|%s" % w for w in wins[:20]))
+    try:
+        res = subprocess.run([_system("powershell.exe"), "-NoProfile", "-NonInteractive", "-Command",
+                              _SELECTION_SCRIPT], env=env, timeout=20, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        lines = res.stdout.decode("utf-8", "replace").splitlines()
+    except Exception as e:
+        log("selection: not read: %r" % (e,))
+        return [], where
+    out, seen = [], set()
+    for line in lines:
+        line = line.strip().lstrip("\ufeff")
+        if line and line not in seen and os.path.isabs(line):
+            seen.add(line)
+            out.append(line)
+    log("selection: %d file(s)" % len(out))
+    return out, where
 
 
 def build_launcher(root, app):
@@ -409,8 +540,17 @@ def selftest(quiet=False):
     strip = Image.frombytes("RGB", (20, st.total()), b"".join(st.rows))
     with pikepdf.open(io.BytesIO(vp_scroll.build_pdf(strip, [(0, 100), (100, 180)]))) as pdf:
         need(len(pdf.pages) == 2, "long capture to PDF")
+    # Stitching, and the cleaner used for emails and Markdown (no browser is started here).
+    joined = ops.stitch([Image.new("RGB", (40, 20), (200, 0, 0)), Image.new("RGB", (30, 60), (0, 0, 200))], "h", "scale")
+    need(joined.size == (50, 20), "stitching pictures")
+    import markdown
+    import vp_eml
+    _style, body = vp_eml.clean_html(markdown.markdown("# T\n\n<script>x()</script>[a](https://example.org)"), {}, {})
+    need("<h1>" in body and "script" not in body.lower(), "Markdown and email clean-up")
+    mail = vp_eml.read_mail(b"Subject: s\r\nFrom: a@example.org\r\n\r\nhello")
+    need(mail.subject == "s" and "hello" in (mail.text or ""), "reading an email")
     if not quiet:
-        print("      Self-test passed (JPG, PNG, HEIC, PDF pages, long capture, windows).")
+        print("      Self-test passed (JPG, PNG, HEIC, PDF pages, long capture, stitching, email, windows).")
     return 0
 
 
@@ -630,7 +770,8 @@ def uninstall(restore_menu=False, remove_folder=True):
     import subprocess
     root = data_dir()
     uninstall_menu()
-    for link in [_shortcut_path(), _capture_shortcut_path(), _scroll_shortcut_path()] + _old_shortcut_paths():
+    for link in [_shortcut_path(), _capture_shortcut_path(), _scroll_shortcut_path(),
+                 _menu_shortcut_path()] + _old_shortcut_paths():
         try:
             link.unlink()
         except OSError:
