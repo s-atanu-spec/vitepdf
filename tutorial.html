@@ -139,13 +139,26 @@ th{background:#F4F4F5}
 .anote{font-size:14px;color:var(--muted);margin:0 0 20px}
 @media (max-width:640px){.abar{flex-wrap:wrap}.abar .capt{flex-basis:100%}}
 @media (prefers-reduced-motion:reduce){.scene,.cursor,.task .t.pin{transition:none}.search .caret{animation:none}}
+
+/* ---- dark page, matching the home page; the pictures of Windows inside stay light ---- */
+:root{--red:#e2383d;--red-dark:#b3262a;--ink:#f3f3f6;--muted:#a7a9b4;--line:rgba(255,255,255,.10);--bg:#0c0c10;--card:rgba(255,255,255,.045);--tint:rgba(226,56,61,.14);--two:#ffb36b}
+body{background:radial-gradient(900px 500px at 85% -5%,rgba(226,56,61,.22),transparent 60%),radial-gradient(700px 420px at 0% 30%,rgba(255,150,80,.08),transparent 60%),var(--bg);background-attachment:fixed}
+a{color:var(--two)}.brand{color:var(--ink)}h1 span{color:var(--red)}
+.tut ol{color:#dcdde4}.tut ol li b,.tut p b{color:#fff}
+th{background:rgba(255,255,255,.07)}td,th{border-color:var(--line)}table{background:rgba(255,255,255,.03)}
+.fp{background:rgba(0,0,0,.35);border-color:var(--line);color:var(--two)}.tip{color:#e6e6ec;border:1px solid rgba(226,56,61,.28)}
+.tut img.shot{border-color:rgba(255,255,255,.16);box-shadow:0 20px 50px -24px rgba(0,0,0,.8)}
+.anim{--ink:#1B1B1F;--muted:#5C5F66;--line:#E4E4E7;--card:#FFFFFF;--tint:#FBEDED;--red:#B3262A;color:#1B1B1F;border-color:rgba(255,255,255,.16);box-shadow:0 24px 60px -28px rgba(226,56,61,.45)}
+.keys{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}.keys kbd{font-family:inherit;font-weight:700;font-size:16px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);box-shadow:0 3px 0 rgba(255,255,255,.12)}.keys i{font-style:normal;opacity:.5}
+#progress{position:fixed;left:0;top:0;height:3px;width:100%;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,#b3262a,#e2383d,#ffb36b);z-index:20;box-shadow:0 0 14px #e2383d}
 </style>
 </head>
 <body>
+<div id="progress"></div>
 <div class="wrap">
 <header>
   <a class="brand" href="index.html"><img src="data:image/png;base64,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" alt="VitePDF logo">VitePDF</a>
-  <nav><a href="#install">Install</a><a href="#start">Pin</a><a href="#files">Files</a><a href="#capture">Capture</a><a href="#scroll">Scroll</a><a href="index.html">Home</a></nav>
+  <nav><a href="#install">Install</a><a href="#start">Pin</a><a href="#files">Files</a><a href="#keys">Keyboard</a><a href="#new">Email and more</a><a href="#capture">Capture</a><a href="#scroll">Scroll</a><a href="index.html">Home</a></nav>
 </header>
 
 <div class="tut">
@@ -155,7 +168,7 @@ th{background:#F4F4F5}
 <section id="install">
   <h2>1. Install</h2>
   <ol>
-    <li>Open the <a href="https://github.com/s-atanu-spec/vitepdf/releases/latest">download page</a> and click <b>VitePDF-Setup-1.4.0.exe</b>.</li>
+    <li>Open the <a href="https://github.com/s-atanu-spec/vitepdf/releases/latest">download page</a> and click <b>VitePDF-Setup-1.5.0.exe</b>.</li>
     <li>Run the downloaded file.</li>
     <li>Windows may show a blue box, "Windows protected your PC". Click <b>More info</b>, then <b>Run anyway</b>. This appears because the file has no paid publisher certificate.</li>
     <li>Read the short terms, tick <b>I agree</b>, and click Install.</li>
@@ -165,7 +178,7 @@ th{background:#F4F4F5}
       <div class="scene" data-cap="<b>1.</b> Open your Downloads folder and double-click the Setup file.">
         <div class="win" style="left:14%;top:12%;width:72%"><div class="tb">Downloads</div><div class="bd">
           <div class="ghost" style="width:40%"></div>
-          <div class="frow sel"><span class="ic v"></span>VitePDF-Setup-1.4.0.exe<small>38 MB</small></div>
+          <div class="frow sel"><span class="ic v"></span>VitePDF-Setup-1.5.0.exe<small>38 MB</small></div>
           <div class="ghost" style="width:55%"></div><div class="ghost" style="width:32%"></div></div></div>
       </div>
       <div class="scene" data-cap="<b>2.</b> If this blue box appears, click <b>More info</b>.">
@@ -175,7 +188,7 @@ th{background:#F4F4F5}
       </div>
       <div class="scene" data-cap="<b>3.</b> Then click <b>Run anyway</b>.">
         <div class="blue" style="left:17%;top:11%;width:66%;height:74%"><h4>Windows protected your PC</h4>
-          App: VitePDF-Setup-1.4.0.exe<br>Publisher: Unknown publisher
+          App: VitePDF-Setup-1.5.0.exe<br>Publisher: Unknown publisher
           <div class="row"><span class="bbtn">Run anyway</span><span class="bbtn">Don't run</span></div></div>
       </div>
       <div class="scene" data-cap="<b>4.</b> Read the short terms, tick <b>I agree</b>, and click <b>Install</b>.">
@@ -198,7 +211,7 @@ th{background:#F4F4F5}
 
 <section id="start">
   <h2>2. Find VitePDF and pin it to the taskbar</h2>
-  <p>After the install, three entries are in the Start menu: <b>VitePDF</b>, <b>VitePDF Capture</b> and <b>VitePDF Scroll</b>.</p>
+  <p>After the install, three entries are in the Start menu: <b>VitePDF</b>, <b>VitePDF Capture</b> and <b>VitePDF Scroll</b>. A fourth entry, <b>VitePDF Menu</b>, belongs to the keyboard menu in step 4 and does not need pinning.</p>
   <ol>
     <li>Click the <b>Start</b> button, or press the Windows key.</li>
     <li>Type <b>VitePDF</b>. The three entries appear in the results.</li>
@@ -248,7 +261,7 @@ th{background:#F4F4F5}
   <h2>3. Work on files with a right-click</h2>
   <ol>
     <li>Select one or more pictures or PDFs in a folder.</li>
-    <li>Right-click and choose <b>VitePDF</b>. On Windows 11, choose "Show more options" first if you do not see it.</li>
+    <li>Right-click and choose <b>VitePDF</b>. On Windows 11, choose <b>Show more options</b> first, or hold <b>Shift</b> while you right-click to get the full menu at once.</li>
     <li>Pick the tool. The new file appears beside the original, under a new name. Your original is never changed.</li>
   </ol>
   <table>
@@ -258,15 +271,46 @@ th{background:#F4F4F5}
     <tr><td>Join several pictures and PDFs into one PDF</td><td>Merge into one PDF (shown as Merge when only PDFs are selected), set the order, save</td></tr>
     <tr><td>Turn a PDF into pictures</td><td>To JPG</td></tr>
     <tr><td>Turn HEIC, PNG or WEBP into JPG</td><td>Convert to JPG</td></tr>
+    <tr><td>Join pictures into one picture</td><td>Stitch pictures, then side by side or top to bottom</td></tr>
     <tr><td>Reorder, remove, rotate or crop PDF pages</td><td>Organize pages</td></tr>
+    <tr><td>Add a blank page or a picture as a page</td><td>Organize pages, then Blank page or Add picture</td></tr>
+    <tr><td>Put pages on A4 with a margin, or split a long page</td><td>Organize pages, then Paper and margin</td></tr>
+    <tr><td>Turn a saved email (.eml) into a PDF</td><td>Email to PDF, or Email to PDF, one long page</td></tr>
+    <tr><td>Turn a Markdown file (.md) into a PDF</td><td>To PDF</td></tr>
     <tr><td>Add a password, or save an unlocked copy</td><td>Password</td></tr>
     <tr><td>Remove hidden data, repair a file, black and white copy</td><td>More tools</td></tr>
     <tr><td>Make an empty PDF</td><td>Right-click the empty space in a folder, then New blank PDF</td></tr>
   </table>
 </section>
 
+<section id="keys">
+  <h2>4. The keyboard menu</h2>
+  <p>Windows 11 keeps VitePDF one level down in its right-click menu. The keyboard menu skips that step.</p>
+  <ol>
+    <li>Select one or more files in a File Explorer window.</li>
+    <li>Press these four keys together:</li>
+  </ol>
+  <div class="keys"><kbd>Ctrl</kbd><i>+</i><kbd>Alt</kbd><i>+</i><kbd>Shift</kbd><i>+</i><kbd>V</kbd></div>
+  <ol start="3">
+    <li>The VitePDF menu opens for those files. Press the number beside a tool, or click it.</li>
+  </ol>
+  <div class="tip">The menu fits what you selected: pictures, PDFs, a mix of both, saved emails or Markdown files. Files lying on the Desktop itself are not picked up; open the Desktop folder in File Explorer instead.</div>
+  <div class="tip"><b>Keys do not respond after installing?</b> Sign out of Windows and sign in again once. If they still stay silent: open Start, type <b>VitePDF Menu</b>, right-click it, choose <b>Open file location</b>, then right-click <b>VitePDF Menu</b>, <b>Properties</b>. Click in the <b>Shortcut key</b> box, press Backspace, click OK. Open Properties again, click in the box, press Ctrl + Alt + Shift + V, click OK.</div>
+</section>
+
+<section id="new">
+  <h2>5. Emails, Markdown, stitching and page tools</h2>
+  <table>
+    <tr><th>Tool</th><th>What to know</th></tr>
+    <tr><td>Email to PDF</td><td>Save the email as a .eml file first (in Gmail: the three dots, then Download message). The PDF shows the header, the email as it looks, and attached pictures, PDFs and emails as extra pages. It works offline, so pictures the email keeps on the internet appear as empty boxes. "One long page" keeps everything on a single page with no cuts.</td></tr>
+    <tr><td>Markdown to PDF</td><td>Headings, lists, tables, code and links are formatted. What you typed is what is shown.</td></tr>
+    <tr><td>Stitch pictures</td><td>Select two or more pictures. Choose side by side or top to bottom, drag to set the order, and choose whether different sizes are scaled to match or kept with white around them.</td></tr>
+    <tr><td>Paper and margin</td><td>In Organize pages, select pages and choose the paper and a margin. A page too long for the paper continues on further pages and is cut between lines. Pages put on new paper lose their links and form fields; the text can still be selected.</td></tr>
+  </table>
+</section>
+
 <section id="capture">
-  <h2>4. VitePDF Capture: part of the screen as a PDF</h2>
+  <h2>6. VitePDF Capture: part of the screen as a PDF</h2>
   <ol>
     <li>Press <b>Ctrl + Alt + Shift + P</b>, or click <b>VitePDF Capture</b> in the Start menu or on your taskbar.</li>
     <li>The screen dims. Drag a box around what you want.</li>
@@ -277,7 +321,7 @@ th{background:#F4F4F5}
 </section>
 
 <section id="scroll">
-  <h2>5. VitePDF Scroll: a long page as one PDF</h2>
+  <h2>7. VitePDF Scroll: a long page as one PDF</h2>
   <ol>
     <li>Open the page and scroll to where the capture should begin.</li>
     <li>Press <b>Ctrl + Alt + Shift + S</b>, or click <b>VitePDF Scroll</b> in the Start menu or on your taskbar.</li>
@@ -309,7 +353,7 @@ th{background:#F4F4F5}
 </section>
 
 <section id="check">
-  <h2>6. Check that your download is genuine</h2>
+  <h2>8. Check that your download is genuine</h2>
   <p>Every release is signed by the author. The key fingerprint is:</p>
   <span class="fp">A88B A544 E686 3A3C 1877 0B0C 3C40 DEBC</span>
   <p>The <a href="https://github.com/s-atanu-spec/vitepdf#readme">README</a> explains how to check a download against it. Always check a result before you use it.</p>
@@ -321,6 +365,10 @@ th{background:#F4F4F5}
 </footer>
 </div>
 
+<script>
+(function(){var bar=document.getElementById("progress"),tick=false;function f(){var d=document.documentElement,m=d.scrollHeight-innerHeight;bar.style.transform="scaleX("+(m>0?scrollY/m:0)+")";tick=false}
+addEventListener("scroll",function(){if(!tick){tick=true;requestAnimationFrame(f)}},{passive:true});f()})();
+</script>
 <script>
 // Animated illustrations. Everything is drawn by this page; nothing is loaded or sent anywhere.
 (function () {

@@ -123,6 +123,9 @@ A window lists the files before merging. Drag the rows, or use **Move up** and *
   long for the paper is continued on further pages and cut between lines.
 - **Keyboard menu.** Select files in File Explorer and press **Ctrl + Alt + Shift + V**: the
   VitePDF menu opens for them. Press a number or click.
+  If the keys do not respond right after installing, sign out of Windows and sign in again
+  once. If they still do not, open the Properties of the Start menu entry *VitePDF Menu*, clear
+  the *Shortcut key* box, click OK, then set it again.
 - **Sharper on large and scaled displays.** The Setup windows follow the display scaling, and the
   icons are stored in the format every part of Windows reads.
 
